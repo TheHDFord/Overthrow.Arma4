@@ -56,6 +56,14 @@ class OVT_PlayerOwnerComponent : ScriptComponent
 		Replication.BumpMe();
 		if(m_OnOwnerChange)
 			m_OnOwnerChange.Invoke(this);
+
+		// A deployment vehicle is not saved. It must be saved from the moment a player owns it.
+		if (playerUid == "" || !Replication.IsServer() || !Vehicle.Cast(GetOwner()))
+			return;
+
+		OVT_PersistenceManagerComponent.CancelUntrackTransient(GetOwner());
+		if (!OVT_PersistenceTracking.IsTracked(GetOwner()))
+			OVT_PersistenceTracking.Track(GetOwner());
 	}
 	
 	void ClearPlayerOwner()
