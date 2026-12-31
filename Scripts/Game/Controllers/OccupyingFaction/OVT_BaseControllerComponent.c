@@ -238,6 +238,29 @@ class OVT_BaseControllerComponent: OVT_Component
 		Print(inventory, LogLevel.NORMAL);
 	}
 
+	//! Finds the vehicle patrol markers when InitializeBase() has not run yet. The records of a loaded campaign are
+	//! restored before that, and their vehicles spawn at once.
+	protected void EnsureVehiclePatrolSpawns()
+	{
+		if (m_aVehiclePatrolSpawns)
+			return;
+
+		m_aVehiclePatrolSpawns = new array<ref EntityID>;
+		GetGame().GetWorld().QueryEntitiesBySphere(GetOwner().GetOrigin(), OVT_Global.GetConfig().m_Difficulty.baseRange, AddVehiclePatrolSpawn);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! \param[in] entity An entity in range of the base.
+	//! \return True, to continue the query.
+	protected bool AddVehiclePatrolSpawn(IEntity entity)
+	{
+		if (OVT_VehiclePatrolSpawn.Cast(entity))
+			m_aVehiclePatrolSpawns.Insert(entity.GetID());
+
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	bool FilterSlotEntities(IEntity entity)
 	{
 		OVT_VehiclePatrolSpawn vehicleSpawn = OVT_VehiclePatrolSpawn.Cast(entity);
@@ -542,6 +565,8 @@ class OVT_BaseControllerComponent: OVT_Component
 	//! \return True if a spawn point was found, false if none exist
 	bool GetRandomVehiclePatrolSpawn(out vector outPosition, out float outYaw)
 	{
+		EnsureVehiclePatrolSpawns();
+
 		// Check if we have any vehicle patrol spawns
 		if (m_aVehiclePatrolSpawns.IsEmpty())
 			return false;
@@ -586,8 +611,7 @@ class OVT_BaseControllerComponent: OVT_Component
 	{
 		results.Clear();
 
-		if (!m_aVehiclePatrolSpawns)
-			return;
+		EnsureVehiclePatrolSpawns();
 
 		BaseWorld world = GetGame().GetWorld();
 		if (!world)
