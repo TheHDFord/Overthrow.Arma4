@@ -133,6 +133,16 @@ class OVT_BaseSpawningDeploymentModule : OVT_BaseDeploymentModule
 	}
 	
 	//------------------------------------------------------------------------------------------------
+	//! Saves a vehicle from now on, because this deployment leaves it to the players.
+	//! \param[in] vehicle The vehicle that a deletion veto left standing.
+	protected void KeepVehicle(notnull Vehicle vehicle)
+	{
+		OVT_PersistenceManagerComponent.CancelUntrackTransient(vehicle);
+		if (!OVT_PersistenceTracking.IsTracked(vehicle))
+			OVT_PersistenceTracking.Track(vehicle);
+	}
+
+	//------------------------------------------------------------------------------------------------
 	// Virtualization
 	//------------------------------------------------------------------------------------------------
 
