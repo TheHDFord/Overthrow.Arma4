@@ -123,6 +123,10 @@ class OVT_BaseSpawningDeploymentModule : OVT_BaseDeploymentModule
 		if (entity)
 		{
 			m_aSpawnedEntities.Insert(entity.GetID());
+
+			// The deployment spawns a new vehicle after a load. A saved one would come back next to it.
+			if (Vehicle.Cast(entity))
+				OVT_PersistenceManagerComponent.UntrackTransient(entity);
 		}
 		
 		return entity;
