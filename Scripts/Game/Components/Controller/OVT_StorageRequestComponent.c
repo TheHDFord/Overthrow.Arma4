@@ -2232,15 +2232,11 @@ class OVT_StorageRequestComponent : OVT_BaseServerProgressComponent
 			discarded += CollectLootTree(part, false, lines, seen);
 		}
 
-		// Goggles, a headset or a pouch that a player attached: not a declared part and not in a universal storage.
-		array<Managed> slotStorages = new array<Managed>();
-		item.FindComponents(ClothNodeStorageComponent, slotStorages);
-		array<Managed> equipmentStorages = new array<Managed>();
-		item.FindComponents(BaseEquipmentStorageComponent, equipmentStorages);
-		foreach (Managed equipment : equipmentStorages)
-			slotStorages.Insert(equipment);
-
-		foreach (Managed found : slotStorages)
+		// Goggles, a headset or a pouch that a player attached: not a declared part, and a cloth node storage is not
+		// a universal storage.
+		array<Managed> clothStorages = new array<Managed>();
+		item.FindComponents(ClothNodeStorageComponent, clothStorages);
+		foreach (Managed found : clothStorages)
 		{
 			BaseInventoryStorageComponent storage = BaseInventoryStorageComponent.Cast(found);
 			if (!storage)
