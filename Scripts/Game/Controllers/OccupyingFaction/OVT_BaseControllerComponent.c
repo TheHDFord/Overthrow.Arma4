@@ -562,31 +562,24 @@ class OVT_BaseControllerComponent: OVT_Component
 	//!
 	//! \param[out] outPosition The spawn position
 	//! \param[out] outYaw The marker's heading in degrees (rotation about the world Y axis)
-	//! \return True if a spawn point was found, false if none exist
+	//! \return True if a free spawn point was found, false if none exist or a vehicle stands on each
 	bool GetRandomVehiclePatrolSpawn(out vector outPosition, out float outYaw)
 	{
-		EnsureVehiclePatrolSpawns();
+		array<IEntity> markers = {};
+		CollectVehiclePatrolSpawns(markers);
 
-		// Check if we have any vehicle patrol spawns
-		if (m_aVehiclePatrolSpawns.IsEmpty())
-			return false;
-		
-		// Get a random spawn
-		int randomIndex = Math.RandomInt(0, m_aVehiclePatrolSpawns.Count());
-		EntityID spawnID = m_aVehiclePatrolSpawns[randomIndex];
-		
-		IEntity spawnEntity = GetGame().GetWorld().FindEntityByID(spawnID);
-		if (!spawnEntity)
+		// After a load all patrols of a base spawn at once, and one marker has room for one vehicle.
+		OVT_VehicleManagerComponent vehicles = OVT_Global.GetVehicles();
+		for (int i = markers.Count() - 1; i >= 0; i--)
 		{
-			// Clean up invalid entity reference
-			m_aVehiclePatrolSpawns.Remove(randomIndex);
-			
-			// Try again if we still have spawns
-			if (!m_aVehiclePatrolSpawns.IsEmpty())
-				return GetRandomVehiclePatrolSpawn(outPosition, outYaw);
-
-			return false;
+			if (vehicles && vehicles.IsSpotBlockedByVehicle(markers[i].GetOrigin(), OVT_InsertionSpawningDeploymentModule.MARKER_CLEARANCE_M))
+				markers.Remove(i);
 		}
+
+		if (markers.IsEmpty())
+			return false;
+
+		IEntity spawnEntity = markers[Math.RandomInt(0, markers.Count())];
 
 		// Get position and heading. GetYawPitchRoll()[0] IS the yaw - the pitch and roll the marker
 		// carries are dropped here rather than passed on, see the contract note above.
