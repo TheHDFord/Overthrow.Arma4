@@ -173,7 +173,15 @@ class OVT_RecruitLoadoutPricing : Managed
 	{
 		if (!item) return true;
 
-		if (!AddResource(item.m_sResourceName))
+		// The price of a vest includes its own pouches. An attached part without a price must not block the purchase.
+		bool priced = true;
+		if (item.GetProperty(OVT_LoadoutManagerComponent.PROPERTY_SLOT_STORAGE) != "")
+		{
+			priced = item.GetProperty(OVT_LoadoutManagerComponent.PROPERTY_INCLUDED) == ""
+				&& m_Economy.GetBuyPriceForPrefab(item.m_sResourceName, m_vPosition, m_iPlayerId) >= 0;
+		}
+
+		if (priced && !AddResource(item.m_sResourceName))
 			return false;
 
 		array<string> attachments = item.GetAttachments();

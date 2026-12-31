@@ -8,6 +8,12 @@ class OVT_LoadoutManagerComponentClass: OVT_ComponentClass
 //! writes it (index and contents together) into the game mode's save record.
 class OVT_LoadoutManagerComponent: OVT_Component
 {
+	//! Loadout item property: number of the container's slot storage the item sits in, from 1. Not set for stored items.
+	static const string PROPERTY_SLOT_STORAGE = "slotStorage";
+
+	//! Loadout item property: the prefab of the container spawns this item.
+	static const string PROPERTY_INCLUDED = "included";
+
 	//! Static instance for easy access
 	static OVT_LoadoutManagerComponent s_Instance;
 	
@@ -516,6 +522,25 @@ class OVT_LoadoutManagerComponent: OVT_Component
 			itemCount++;
 		}
 		
+		array<BaseInventoryStorageComponent> storages = {};
+		storageManager.GetStorages(storages, EStoragePurpose.PURPOSE_ANY);
+		foreach (BaseInventoryStorageComponent storage : storages)
+		{
+			// the body's own slots; those for saline, tourniquets and identity items are subclasses and stay out
+			if (storage.GetOwner() != entity || storage.Type() != SCR_EquipmentStorageComponent)
+				continue;
+
+			for (int i = 0, count = storage.GetSlotsCount(); i < count; i++)
+			{
+				OVT_LoadoutItem item = CreateItem(storage.Get(i), storage, i);
+				if (!item)
+					continue;
+
+				loadout.AddItem(item);
+				itemCount++;
+			}
+		}
+
 		return !(itemCount == 0 && equippedItems.Count() == 0 && loadout.GetQuickSlotItems().Count() == 0);
 	}
 	
@@ -948,8 +973,77 @@ class OVT_LoadoutManagerComponent: OVT_Component
 		// duplicated in quick slots - only weapons and tools typically are.
 	}
 	
-	//! Extract nested items from containers (backpacks, vest pockets, etc.)
+	//! Extract everything a container holds: stored items, pouches and items in equipment slots.
+	//! \param[in] containerEntity The container.
+	//! \param[in] containerLoadoutItem Receives the items as children.
 	protected void ExtractNestedItems(IEntity containerEntity, OVT_LoadoutItem containerLoadoutItem)
+	{
+		ExtractStoredItems(containerEntity, containerLoadoutItem);
+
+		foreach (int index, BaseInventoryStorageComponent storage : GetSlotStorages(containerEntity))
+		{
+			for (int i = 0, count = storage.GetSlotsCount(); i < count; i++)
+			{
+				IEntity entity = storage.Get(i);
+				OVT_LoadoutItem item = CreateItem(entity, storage, i);
+				if (!item)
+					continue;
+
+				item.SetProperty(PROPERTY_SLOT_STORAGE, (index + 1).ToString());
+				if (OVT_PrefabPartUtils.IsDeclaredPart(entity))
+					item.SetProperty(PROPERTY_INCLUDED, "1");
+
+				containerLoadoutItem.AddChildItem(item);
+			}
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! \return Storages for pouches and equipment, always in the same order for the same prefab
+	protected array<BaseInventoryStorageComponent> GetSlotStorages(IEntity container)
+	{
+		array<BaseInventoryStorageComponent> storages = {};
+		BaseInventoryStorageComponent pouches = BaseInventoryStorageComponent.Cast(container.FindComponent(ClothNodeStorageComponent));
+		if (pouches)
+			storages.Insert(pouches);
+
+		array<Managed> found = {};
+		container.FindComponents(BaseEquipmentStorageComponent, found);
+		foreach (Managed component : found)
+		{
+			BaseInventoryStorageComponent equipment = BaseInventoryStorageComponent.Cast(component);
+			if (equipment && !storages.Contains(equipment))
+				storages.Insert(equipment);
+		}
+
+		return storages;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! \return The record of an item with everything in it, null for an empty slot
+	protected OVT_LoadoutItem CreateItem(IEntity entity, BaseInventoryStorageComponent storage, int slot)
+	{
+		if (!entity)
+			return null;
+
+		ResourceName prefab = OVT_Global.GetPrefabName(entity);
+		if (prefab.IsEmpty())
+			return null;
+
+		OVT_LoadoutItem item = new OVT_LoadoutItem();
+		item.m_sResourceName = prefab;
+		item.m_iSlotIndex = slot;
+		item.m_iStoragePriority = storage.GetPriority();
+		item.m_eStoragePurpose = storage.GetPurpose();
+		if (entity.FindComponent(WeaponComponent))
+			ExtractWeaponAttachments(entity, item);
+		ExtractNestedItems(entity, item);
+		AddItemProperties(entity, item);
+		return item;
+	}
+
+	//! Extract the items in the storage of a container (backpacks, vest pockets, etc.)
+	protected void ExtractStoredItems(IEntity containerEntity, OVT_LoadoutItem containerLoadoutItem)
 	{
 			
 		// Check for UniversalInventoryStorageComponent first (most containers)
@@ -1394,13 +1488,122 @@ class OVT_LoadoutManagerComponent: OVT_Component
 	}
 	
 	
+	//------------------------------------------------------------------------------------------------
+	//! The new container can already hold items of its prefab: keep those that match, remove the others, then add what is missing
+	protected void ApplyNestedItemsSpawn(IEntity containerEntity, OVT_LoadoutItem containerLoadoutItem, InventoryStorageManagerComponent ownerStorageManager, OVT_StorageLedger ledger = null)
+	{
+		array<OVT_LoadoutItem> inside = {};
+		foreach (OVT_LoadoutItem child : containerLoadoutItem.GetChildItems())
+		{
+			if (child.GetProperty(PROPERTY_SLOT_STORAGE) == "")
+				inside.Insert(child);
+		}
+
+		if (!inside.IsEmpty())
+		{
+			BaseInventoryStorageComponent main = BaseInventoryStorageComponent.Cast(containerEntity.FindComponent(UniversalInventoryStorageComponent));
+			if (main)
+				KeepMatching(main, inside, false, ownerStorageManager, ledger);
+
+			OVT_LoadoutItem rest = new OVT_LoadoutItem();
+			rest.m_sResourceName = containerLoadoutItem.m_sResourceName;
+			foreach (OVT_LoadoutItem child : inside)
+				rest.AddChildItem(child);
+			ApplyStoredItemsSpawn(containerEntity, rest, ownerStorageManager, ledger);
+		}
+
+		foreach (int index, BaseInventoryStorageComponent storage : GetSlotStorages(containerEntity))
+		{
+			string id = (index + 1).ToString();
+			array<OVT_LoadoutItem> inSlots = {};
+			foreach (OVT_LoadoutItem child : containerLoadoutItem.GetChildItems())
+			{
+				if (child.GetProperty(PROPERTY_SLOT_STORAGE) == id)
+					inSlots.Insert(child);
+			}
+			if (inSlots.IsEmpty())
+				continue;
+
+			KeepMatching(storage, inSlots, true, ownerStorageManager, ledger);
+			foreach (OVT_LoadoutItem item : inSlots)
+				AddToSlot(storage, item, ownerStorageManager, ledger);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! \param[in,out] wanted Records for this storage; the ones already present are taken off the list
+	//! \param[in] sameSlot Whether an item only matches in its own slot
+	protected void KeepMatching(BaseInventoryStorageComponent storage, notnull array<OVT_LoadoutItem> wanted, bool sameSlot, InventoryStorageManagerComponent manager, OVT_StorageLedger ledger)
+	{
+		for (int i = 0; i < storage.GetSlotsCount(); i++)
+		{
+			IEntity present = storage.Get(i);
+			if (!present)
+				continue;
+
+			OVT_LoadoutItem match;
+			string prefab = OVT_Global.GetPrefabName(present);
+			foreach (OVT_LoadoutItem item : wanted)
+			{
+				if (item.m_sResourceName == prefab && (!sameSlot || item.m_iSlotIndex == i))
+				{
+					match = item;
+					break;
+				}
+			}
+
+			if (!match)
+			{
+				if (!manager || !manager.TryDeleteItem(present))
+					SCR_EntityHelper.DeleteEntityAndChildren(present);
+				continue;
+			}
+
+			wanted.RemoveItemOrdered(match);
+			ApplyItemProperties(present, match);
+			if (match.HasChildItems())
+				ApplyNestedItemsSpawn(present, match, manager, ledger);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void AddToSlot(BaseInventoryStorageComponent storage, OVT_LoadoutItem item, InventoryStorageManagerComponent manager, OVT_StorageLedger ledger)
+	{
+		if (!manager || !ReserveFromLedger(ledger, item.m_sResourceName))
+			return;
+
+		IEntity entity;
+		Resource resource = Resource.Load(item.m_sResourceName);
+		if (resource && resource.IsValid())
+		{
+			EntitySpawnParams params();
+			params.Transform[3] = storage.GetOwner().GetOrigin();
+			entity = GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), params);
+		}
+
+		if (!entity || !manager.TryInsertItemInStorage(entity, storage, item.m_iSlotIndex))
+		{
+			if (entity)
+				SCR_EntityHelper.DeleteEntityAndChildren(entity);
+			RefundToLedger(ledger, item.m_sResourceName);
+			Print("[Overthrow] Loadout: could not attach " + item.m_sResourceName, LogLevel.WARNING);
+			return;
+		}
+
+		if (item.HasAttachments())
+			ApplyWeaponAttachments(entity, item, ledger);
+		ApplyItemProperties(entity, item);
+		if (item.HasChildItems())
+			ApplyNestedItemsSpawn(entity, item, manager, ledger);
+	}
+
 	//! Apply nested items to a container item by spawning new items (used when spawning loadouts).
 	//! \param ownerStorageManager The storage manager of the entity that OWNS the container (the
 	//!        character wearing the uniform/backpack). Clothing and backpacks carry a storage
 	//!        component but never a storage manager, so this is the only manager able to insert
 	//!        into them - looking one up on the container itself always failed and destroyed every
 	//!        nested item (BUG-085).
-	protected void ApplyNestedItemsSpawn(IEntity containerEntity, OVT_LoadoutItem containerLoadoutItem, InventoryStorageManagerComponent ownerStorageManager, OVT_StorageLedger ledger = null)
+	protected void ApplyStoredItemsSpawn(IEntity containerEntity, OVT_LoadoutItem containerLoadoutItem, InventoryStorageManagerComponent ownerStorageManager, OVT_StorageLedger ledger = null)
 	{
 		// For containers, we need to use the storage component directly, not a storage manager
 		UniversalInventoryStorageComponent universalStorage = UniversalInventoryStorageComponent.Cast(containerEntity.FindComponent(UniversalInventoryStorageComponent));
