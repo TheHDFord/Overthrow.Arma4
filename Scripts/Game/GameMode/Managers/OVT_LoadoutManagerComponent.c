@@ -999,7 +999,25 @@ class OVT_LoadoutManagerComponent: OVT_Component
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! \return Storages for pouches and equipment, always in the same order for the same prefab
+	//! \param[in] container An item.
+	//! \return Its storage for loose items, or null. An equipment storage is also a universal storage, but it holds slots.
+	protected UniversalInventoryStorageComponent GetMainStorage(notnull IEntity container)
+	{
+		array<Managed> found = {};
+		container.FindComponents(UniversalInventoryStorageComponent, found);
+		foreach (Managed component : found)
+		{
+			if (!BaseEquipmentStorageComponent.Cast(component))
+				return UniversalInventoryStorageComponent.Cast(component);
+		}
+
+		return null;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Finds the storages of an item that have slots for pouches and equipment.
+	//! \param[in] container An item.
+	//! \return The storages, always in the same order for the same prefab.
 	protected array<BaseInventoryStorageComponent> GetSlotStorages(IEntity container)
 	{
 		array<BaseInventoryStorageComponent> storages = {};
@@ -1020,7 +1038,11 @@ class OVT_LoadoutManagerComponent: OVT_Component
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! \return The record of an item with everything in it, null for an empty slot
+	//! Records an item with everything in it.
+	//! \param[in] entity The item, null for an empty slot.
+	//! \param[in] storage The storage that holds it.
+	//! \param[in] slot Its slot in that storage.
+	//! \return The record, or null.
 	protected OVT_LoadoutItem CreateItem(IEntity entity, BaseInventoryStorageComponent storage, int slot)
 	{
 		if (!entity)
@@ -1047,7 +1069,7 @@ class OVT_LoadoutManagerComponent: OVT_Component
 	{
 			
 		// Check for UniversalInventoryStorageComponent first (most containers)
-		UniversalInventoryStorageComponent universalStorage = UniversalInventoryStorageComponent.Cast(containerEntity.FindComponent(UniversalInventoryStorageComponent));
+		UniversalInventoryStorageComponent universalStorage = GetMainStorage(containerEntity);
 		if (universalStorage)
 		{
 			ExtractNestedItemsFromUniversalStorage(containerEntity, containerLoadoutItem, universalStorage);
@@ -1489,7 +1511,12 @@ class OVT_LoadoutManagerComponent: OVT_Component
 	
 	
 	//------------------------------------------------------------------------------------------------
-	//! The new container can already hold items of its prefab: keep those that match, remove the others, then add what is missing
+	//! Fills a new container. It can already hold items of its prefab: keep those that match, remove the others, then add
+	//! what is missing.
+	//! \param[in] containerEntity The new container.
+	//! \param[in] containerLoadoutItem Its record.
+	//! \param[in] ownerStorageManager The storage manager of the character that wears it.
+	//! \param[in] ledger The equipment box, or null when the items are free.
 	protected void ApplyNestedItemsSpawn(IEntity containerEntity, OVT_LoadoutItem containerLoadoutItem, InventoryStorageManagerComponent ownerStorageManager, OVT_StorageLedger ledger = null)
 	{
 		array<OVT_LoadoutItem> inside = {};
@@ -1501,7 +1528,7 @@ class OVT_LoadoutManagerComponent: OVT_Component
 
 		if (!inside.IsEmpty())
 		{
-			BaseInventoryStorageComponent main = BaseInventoryStorageComponent.Cast(containerEntity.FindComponent(UniversalInventoryStorageComponent));
+			UniversalInventoryStorageComponent main = GetMainStorage(containerEntity);
 			if (main)
 				KeepMatching(main, inside, false, ownerStorageManager, ledger);
 
@@ -1531,8 +1558,12 @@ class OVT_LoadoutManagerComponent: OVT_Component
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! \param[in,out] wanted Records for this storage; the ones already present are taken off the list
-	//! \param[in] sameSlot Whether an item only matches in its own slot
+	//! Keeps the items of a new container that the loadout wants and removes the others.
+	//! \param[in] storage A storage of the container.
+	//! \param[in,out] wanted Records for this storage. The ones already present are taken off the list.
+	//! \param[in] sameSlot Whether an item only matches in its own slot.
+	//! \param[in] manager The storage manager of the character that wears the container.
+	//! \param[in] ledger The equipment box, or null when the items are free.
 	protected void KeepMatching(BaseInventoryStorageComponent storage, notnull array<OVT_LoadoutItem> wanted, bool sameSlot, InventoryStorageManagerComponent manager, OVT_StorageLedger ledger)
 	{
 		for (int i = 0; i < storage.GetSlotsCount(); i++)
@@ -1567,6 +1598,11 @@ class OVT_LoadoutManagerComponent: OVT_Component
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! Spawns an item with everything in it and puts it in its slot.
+	//! \param[in] storage The storage with the slot.
+	//! \param[in] item The record of the item.
+	//! \param[in] manager The storage manager of the character that wears the container.
+	//! \param[in] ledger The equipment box, or null when the items are free.
 	protected void AddToSlot(BaseInventoryStorageComponent storage, OVT_LoadoutItem item, InventoryStorageManagerComponent manager, OVT_StorageLedger ledger)
 	{
 		if (!manager || !ReserveFromLedger(ledger, item.m_sResourceName))
@@ -1606,7 +1642,12 @@ class OVT_LoadoutManagerComponent: OVT_Component
 	protected void ApplyStoredItemsSpawn(IEntity containerEntity, OVT_LoadoutItem containerLoadoutItem, InventoryStorageManagerComponent ownerStorageManager, OVT_StorageLedger ledger = null)
 	{
 		// For containers, we need to use the storage component directly, not a storage manager
-		UniversalInventoryStorageComponent universalStorage = UniversalInventoryStorageComponent.Cast(containerEntity.FindComponent(UniversalInventoryStorageComponent));
+		UniversalInventoryStorageComponent universalStorage = GetMainStorage(containerEntity);
+
+		// Older loadouts have the items of an equipment storage recorded as loose items.
+		if (!universalStorage)
+			universalStorage = UniversalInventoryStorageComponent.Cast(containerEntity.FindComponent(UniversalInventoryStorageComponent));
+
 		if (universalStorage)
 		{
 			ApplyNestedItemsSpawnToUniversalStorage(containerEntity, containerLoadoutItem, universalStorage, ownerStorageManager, ledger);
