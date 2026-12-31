@@ -2198,6 +2198,11 @@ class OVT_StorageRequestComponent : OVT_BaseServerProgressComponent
 			return discarded;
 		}
 
+		// A part without an item component is only decoration. Worn, it is a child of the character and not of its
+		// holder, so IsDeclaredPart() cannot find the holder.
+		if (!isRoot && !item.FindComponent(InventoryItemComponent))
+			return discarded;
+
 		array<Managed> storages = new array<Managed>();
 		item.FindComponents(BaseUniversalInventoryStorageComponent, storages);
 
@@ -2225,6 +2230,24 @@ class OVT_StorageRequestComponent : OVT_BaseServerProgressComponent
 		foreach (IEntity part : attached)
 		{
 			discarded += CollectLootTree(part, false, lines, seen);
+		}
+
+		// Goggles, a headset or a pouch that a player attached: not a declared part and not in a universal storage.
+		array<Managed> slotStorages = new array<Managed>();
+		item.FindComponents(ClothNodeStorageComponent, slotStorages);
+		array<Managed> equipmentStorages = new array<Managed>();
+		item.FindComponents(BaseEquipmentStorageComponent, equipmentStorages);
+		foreach (Managed equipment : equipmentStorages)
+			slotStorages.Insert(equipment);
+
+		foreach (Managed found : slotStorages)
+		{
+			BaseInventoryStorageComponent storage = BaseInventoryStorageComponent.Cast(found);
+			if (!storage)
+				continue;
+
+			for (int slotIndex = 0, slotsCount = storage.GetSlotsCount(); slotIndex < slotsCount; slotIndex++)
+				discarded += CollectLootTree(storage.Get(slotIndex), false, lines, seen);
 		}
 
 		// A WeaponAttachmentsStorageComponent is not a universal storage, so a loaded magazine and a
