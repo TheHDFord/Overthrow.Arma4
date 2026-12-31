@@ -1779,6 +1779,7 @@ class OVT_InsertionSpawningDeploymentModule : OVT_InfantrySpawningDeploymentModu
 		if (veto != "")
 		{
 			OVT_DeploymentLog.Debug(string.Format("[Overthrow] Insertion '%1': transport left standing - %2", DescribeSelf(), veto));
+			KeepVehicle(m_Truck);
 			m_Truck = null;
 			DisarmAbandonedTruck();
 			return false;

@@ -54,18 +54,30 @@ class OVT_PlayerOwnerComponent : ScriptComponent
 	{
 		m_sOwnerUID = playerUid;
 		Replication.BumpMe();
+		SaveClaimedDeploymentVehicle();
 		if(m_OnOwnerChange)
 			m_OnOwnerChange.Invoke(this);
-
-		// A deployment vehicle is not saved. It must be saved from the moment a player owns it.
-		if (playerUid == "" || !Replication.IsServer() || !Vehicle.Cast(GetOwner()))
-			return;
-
-		OVT_PersistenceManagerComponent.CancelUntrackTransient(GetOwner());
-		if (!OVT_PersistenceTracking.IsTracked(GetOwner()))
-			OVT_PersistenceTracking.Track(GetOwner());
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	//! A deployment vehicle is not saved. It must be saved from the moment a player owns it. Other untracked vehicles
+	//! stay untracked: a High Command group rebuilds its own.
+	protected void SaveClaimedDeploymentVehicle()
+	{
+		IEntity owner = GetOwner();
+		if (m_sOwnerUID == "" || !Replication.IsServer() || !Vehicle.Cast(owner))
+			return;
+
+		OVT_DeploymentManagerComponent deployments = OVT_Global.GetDeploymentManager();
+		if (!deployments || !deployments.IsDeploymentVehicle(owner))
+			return;
+
+		OVT_PersistenceManagerComponent.CancelUntrackTransient(owner);
+		if (!OVT_PersistenceTracking.IsTracked(owner))
+			OVT_PersistenceTracking.Track(owner);
+	}
+
+	//------------------------------------------------------------------------------------------------
 	void ClearPlayerOwner()
 	{
 		m_sOwnerUID = "";

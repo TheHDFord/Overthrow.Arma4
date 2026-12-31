@@ -871,6 +871,7 @@ class OVT_VehicleSpawningDeploymentModule : OVT_BaseSpawningDeploymentModule
 			if (veto != "")
 			{
 				OVT_DeploymentLog.Debug(string.Format("[Overthrow] Deployment vehicle left standing at teardown: %1", veto));
+				KeepVehicle(vehicle);
 				continue;
 			}
 
