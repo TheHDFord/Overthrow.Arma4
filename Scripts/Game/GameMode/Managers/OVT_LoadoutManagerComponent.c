@@ -980,6 +980,8 @@ class OVT_LoadoutManagerComponent: OVT_Component
 	{
 		ExtractStoredItems(containerEntity, containerLoadoutItem);
 
+		ResourceName containerPrefab = OVT_Global.GetPrefabName(containerEntity);
+		map<string, int> counts = new map<string, int>();
 		foreach (int index, BaseInventoryStorageComponent storage : GetSlotStorages(containerEntity))
 		{
 			for (int i = 0, count = storage.GetSlotsCount(); i < count; i++)
@@ -990,7 +992,11 @@ class OVT_LoadoutManagerComponent: OVT_Component
 					continue;
 
 				item.SetProperty(PROPERTY_SLOT_STORAGE, (index + 1).ToString());
-				if (OVT_PrefabPartUtils.IsDeclaredPart(entity))
+
+				// A new container has this many of the part. Parts without an item component are decoration.
+				int number = counts.Get(item.m_sResourceName) + 1;
+				counts.Set(item.m_sResourceName, number);
+				if (!entity.FindComponent(InventoryItemComponent) || number <= OVT_PrefabPartUtils.CountSlotParts(containerPrefab, item.m_sResourceName))
 					item.SetProperty(PROPERTY_INCLUDED, "1");
 
 				containerLoadoutItem.AddChildItem(item);
@@ -1558,7 +1564,8 @@ class OVT_LoadoutManagerComponent: OVT_Component
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! Keeps the items of a new container that the loadout wants and removes the others.
+	//! Keeps the items of a new container that the loadout wants and removes the others. With sameSlot, a part that the
+	//! box cannot replace stays: the vest must not lose a pouch, and the contents need a place.
 	//! \param[in] storage A storage of the container.
 	//! \param[in,out] wanted Records for this storage. The ones already present are taken off the list.
 	//! \param[in] sameSlot Whether an item only matches in its own slot.
@@ -1585,16 +1592,52 @@ class OVT_LoadoutManagerComponent: OVT_Component
 
 			if (!match)
 			{
+				OVT_LoadoutItem replacement;
+				if (sameSlot)
+					replacement = FindItemForSlot(wanted, i);
+
+				if (replacement)
+				{
+					wanted.RemoveItemOrdered(replacement);
+					if (ledger && ledger.Count(replacement.m_sResourceName) == 0)
+					{
+						if (replacement.HasChildItems())
+							ApplyNestedItemsSpawn(present, replacement, manager, ledger);
+						continue;
+					}
+				}
+
 				if (!manager || !manager.TryDeleteItem(present))
 					SCR_EntityHelper.DeleteEntityAndChildren(present);
+
+				if (replacement)
+					AddToSlot(storage, replacement, manager, ledger);
 				continue;
 			}
 
 			wanted.RemoveItemOrdered(match);
+			if (match.HasAttachments())
+				ApplyWeaponAttachments(present, match, ledger);
 			ApplyItemProperties(present, match);
 			if (match.HasChildItems())
 				ApplyNestedItemsSpawn(present, match, manager, ledger);
 		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Finds the record for a slot.
+	//! \param[in] items Records of one storage.
+	//! \param[in] slot The slot.
+	//! \return The record, or null.
+	protected OVT_LoadoutItem FindItemForSlot(notnull array<OVT_LoadoutItem> items, int slot)
+	{
+		foreach (OVT_LoadoutItem item : items)
+		{
+			if (item.m_iSlotIndex == slot)
+				return item;
+		}
+
+		return null;
 	}
 
 	//------------------------------------------------------------------------------------------------
