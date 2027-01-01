@@ -1421,6 +1421,10 @@ class OVT_InsertionSpawningDeploymentModule : OVT_InfantrySpawningDeploymentModu
 		// in one pure call is worth more than saving them.
 		bool playerNearby = OVT_WorldUtils.PlayerInRange(m_Truck.GetOrigin(), ABANDONED_TRUCK_PLAYER_RADIUS_M);
 
+		// The insertion does not start again after a load, so a save must keep a truck that players can still take.
+		if (playerNearby && IsTruckOperational())
+			KeepVehicle(m_Truck);
+
 		if (!OVT_InsertionGeometry.IsAbandonedTruckCollectable(m_iAbandonedTicksElapsed, STUCK_TRUCK_TIMEOUT_TICKS, playerNearby))
 		{
 			LogAbandonedHold(playerNearby);
