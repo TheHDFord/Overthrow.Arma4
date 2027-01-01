@@ -562,22 +562,40 @@ class OVT_BaseControllerComponent: OVT_Component
 	//!
 	//! \param[out] outPosition The spawn position
 	//! \param[out] outYaw The marker's heading in degrees (rotation about the world Y axis)
-	//! \return True if a free spawn point was found, false if none exist or a vehicle stands on each
+	//! \return True if a free spawn point was found, false if none exist or there is no room at any
 	bool GetRandomVehiclePatrolSpawn(out vector outPosition, out float outYaw)
 	{
 		array<IEntity> markers = {};
 		CollectVehiclePatrolSpawns(markers);
+		array<IEntity> blocked = {};
 
 		// After a load all patrols of a base spawn at once, and one marker has room for one vehicle.
 		OVT_VehicleManagerComponent vehicles = OVT_Global.GetVehicles();
 		for (int i = markers.Count() - 1; i >= 0; i--)
 		{
 			if (vehicles && vehicles.IsSpotBlockedByVehicle(markers[i].GetOrigin(), OVT_InsertionSpawningDeploymentModule.MARKER_CLEARANCE_M))
+			{
+				blocked.Insert(markers[i]);
 				markers.Remove(i);
+			}
 		}
 
 		if (markers.IsEmpty())
+		{
+			// Next to a marker is better than the nearest road, which is often at the road block of the base.
+			foreach (IEntity marker : blocked)
+			{
+				vector angles;
+				if (!OVT_WorldUtils.FindVehicleSpawnNear(marker.GetOrigin(), outPosition, angles))
+					continue;
+
+				// (yaw, pitch, roll)
+				outYaw = angles[0];
+				return true;
+			}
+
 			return false;
+		}
 
 		IEntity spawnEntity = markers[Math.RandomInt(0, markers.Count())];
 
@@ -597,7 +615,7 @@ class OVT_BaseControllerComponent: OVT_Component
 	//! it finds; this is that cache, resolved and pruned. A caller that wants to CHOOSE between the
 	//! markers (rather than take a random one, which GetRandomVehiclePatrolSpawn does) needs them all.
 	//!
-	//! Stale ids are dropped as they are found, exactly as GetRandomVehiclePatrolSpawn does: a marker
+	//! Stale ids are dropped as they are found: a marker
 	//! is an ordinary world entity and nothing tells this component when one goes away.
 	//! \param[in] results Filled with the live marker entities. Cleared first.
 	void CollectVehiclePatrolSpawns(notnull array<IEntity> results)
