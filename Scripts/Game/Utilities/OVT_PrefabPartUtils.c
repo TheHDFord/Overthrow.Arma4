@@ -176,6 +176,57 @@ class OVT_PrefabPartUtils : Managed
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! Counts how many of a part a new item has in its cloth and equipment slots. GetDeclaredParts() has each part once.
+	//! \param[in] prefab The holder's prefab.
+	//! \param[in] part The prefab of the part.
+	//! \return The number of slots that spawn the part.
+	static int CountSlotParts(ResourceName prefab, ResourceName part)
+	{
+		if (prefab == "" || part == "")
+			return 0;
+
+		// Keep the resource: its source is only valid while it is loaded.
+		Resource resource = Resource.Load(prefab);
+		IEntitySource source = SCR_BaseContainerTools.FindEntitySource(resource);
+		if (!source)
+			return 0;
+
+		array<IEntityComponentSource> cloths = new array<IEntityComponentSource>();
+		SCR_BaseContainerTools.FindComponentSourcesOfClass(source, BaseLoadoutClothComponent, true, cloths);
+		array<IEntityComponentSource> equipments = new array<IEntityComponentSource>();
+		SCR_BaseContainerTools.FindComponentSourcesOfClass(source, BaseEquipmentStorageComponent, true, equipments);
+
+		int result = 0;
+		foreach (IEntityComponentSource cloth : cloths)
+			result += CountInSlots(cloth.GetObjectArray("Slots"), part);
+		foreach (IEntityComponentSource equipment : equipments)
+			result += CountInSlots(equipment.GetObjectArray("InitialStorageSlots"), part);
+
+		return result;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Counts the slots with a given default Prefab.
+	//! \param[in] slots The slot containers, or null.
+	//! \param[in] part The prefab of the part.
+	//! \return The number of slots.
+	protected static int CountInSlots(BaseContainerList slots, ResourceName part)
+	{
+		if (!slots)
+			return 0;
+
+		int result = 0;
+		for (int i = 0, count = slots.Count(); i < count; i++)
+		{
+			ResourceName prefab;
+			if (slots.Get(i).Get("Prefab", prefab) && prefab == part)
+				result++;
+		}
+
+		return result;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! Reads one slot container's default Prefab into the list.
 	//! \param[in] slot The slot container, or null.
 	//! \param[out] parts The list being built.
