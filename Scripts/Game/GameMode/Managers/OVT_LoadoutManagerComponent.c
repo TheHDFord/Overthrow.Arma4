@@ -1146,7 +1146,7 @@ class OVT_LoadoutManagerComponent: OVT_Component
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! Sends one live item back to the box: credit the ledger, then destroy the entity.
+	//! Sends one live item with everything in it back to the box: credit the ledger, then destroy the entity.
 	//!
 	//! CREDIT THEN DELETE, deliberately the opposite order from the storage sweep's delete-then-credit.
 	//! The sweep must not mint a line for an item it failed to destroy; here the item has ALREADY been
@@ -1162,16 +1162,99 @@ class OVT_LoadoutManagerComponent: OVT_Component
 
 		if (ledger)
 		{
-			ResourceName prefab = OVT_Global.GetPrefabName(item);
-			BaseMagazineComponent magazine = BaseMagazineComponent.Cast(item.FindComponent(BaseMagazineComponent));
-
-			bool converts = !magazine || OVT_StorageRules.MagazineIsFull(magazine.GetAmmoCount(), magazine.GetMaxAmmoCount());
-
-			if (prefab != "" && converts)
-				ledger.Add(prefab, 1, OVT_StorageComponent.UNLIMITED_CAPACITY);
+			array<IEntity> seen = {item};
+			CreditContents(ledger, item, seen);
+			CreditItem(ledger, item);
 		}
 
 		SCR_EntityHelper.DeleteEntityAndChildren(item);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Credits one item without its contents. A part-used magazine is not credited.
+	//! \param[in] ledger The box's ledger.
+	//! \param[in] item The item.
+	protected void CreditItem(notnull OVT_StorageLedger ledger, notnull IEntity item)
+	{
+		ResourceName prefab = OVT_Global.GetPrefabName(item);
+		BaseMagazineComponent magazine = BaseMagazineComponent.Cast(item.FindComponent(BaseMagazineComponent));
+
+		bool converts = !magazine || OVT_StorageRules.MagazineIsFull(magazine.GetAmmoCount(), magazine.GetMaxAmmoCount());
+
+		if (prefab != "" && converts)
+			ledger.Add(prefab, 1, OVT_StorageComponent.UNLIMITED_CAPACITY);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Credits everything in an item: stored items, attached parts, and the magazine and attachments of a weapon.
+	//! What the prefab brings along is not credited, because the next spawn brings it again for free.
+	//! \param[in] ledger The box's ledger.
+	//! \param[in] holder The item to look into.
+	//! \param[in,out] seen Items already handled.
+	protected void CreditContents(notnull OVT_StorageLedger ledger, notnull IEntity holder, notnull array<IEntity> seen)
+	{
+		array<IEntity> contents = {};
+
+		array<Managed> storages = {};
+		holder.FindComponents(BaseUniversalInventoryStorageComponent, storages);
+		array<Managed> clothStorages = {};
+		holder.FindComponents(ClothNodeStorageComponent, clothStorages);
+		storages.InsertAll(clothStorages);
+		foreach (Managed found : storages)
+		{
+			BaseInventoryStorageComponent storage = BaseInventoryStorageComponent.Cast(found);
+			if (!storage)
+				continue;
+
+			for (int i = 0, count = storage.GetSlotsCount(); i < count; i++)
+				contents.Insert(storage.Get(i));
+		}
+
+		BaseWeaponComponent weapon = BaseWeaponComponent.Cast(holder.FindComponent(BaseWeaponComponent));
+		if (weapon)
+		{
+			CollectLoadedMagazines(weapon, contents);
+
+			array<AttachmentSlotComponent> slots = {};
+			weapon.GetAttachments(slots);
+			foreach (AttachmentSlotComponent slot : slots)
+			{
+				if (slot)
+					contents.Insert(slot.GetAttachedEntity());
+			}
+		}
+
+		foreach (IEntity content : contents)
+		{
+			// Parts without an item component are decoration.
+			if (!content || seen.Contains(content) || !content.FindComponent(InventoryItemComponent))
+				continue;
+
+			seen.Insert(content);
+			CreditContents(ledger, content, seen);
+
+			if (!OVT_PrefabPartUtils.IsDeclaredPart(content))
+				CreditItem(ledger, content);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Collects the magazines in a weapon, without those of the type that a new weapon is loaded with.
+	//! \param[in] weapon The weapon.
+	//! \param[in,out] magazines Receives the magazines.
+	protected void CollectLoadedMagazines(notnull BaseWeaponComponent weapon, notnull array<IEntity> magazines)
+	{
+		array<BaseMuzzleComponent> muzzles = {};
+		weapon.GetMuzzlesList(muzzles);
+		foreach (BaseMuzzleComponent muzzle : muzzles)
+		{
+			BaseMagazineComponent magazine = muzzle.GetMagazine();
+			if (!magazine || !magazine.GetOwner())
+				continue;
+
+			if (OVT_Global.GetPrefabName(magazine.GetOwner()) != muzzle.GetDefaultMagazineOrProjectileName())
+				magazines.Insert(magazine.GetOwner());
+		}
 	}
 
 	//! Clear existing equipment from entity
